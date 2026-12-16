@@ -6,7 +6,7 @@ This script never touches a piece's own HTML except to give it a way back
 into the site, and it never touches the stylesheet. Run by the GitHub
 Action on every push, so the site relists itself.
 """
-import csv, datetime, hashlib, html, json, math, os, re, shutil, struct, subprocess, sys, tempfile
+import datetime, hashlib, html, json, math, os, re, shutil, struct, subprocess, sys, tempfile
 
 ROOT    = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONTENT = json.load(open(os.path.join(ROOT, "content", "pieces.json"), encoding="utf-8"))
@@ -214,6 +214,7 @@ try:
 except (OSError, ValueError):
     DECLARED = {}
 import emdash
+import desk as desk_mod
 
 # American spellings the build's own words must not use. Whole words, any
 # case; -ize forms are Canadian and are not listed, and "dialog" is the HTML
@@ -2136,196 +2137,6 @@ def sect_head(num, title, note="", count="", hid=None):
             + (f'    <span class="count">{count}</span>\n' if count else "")
             + '  </div>')
 
-# The opening case. The three scored years and the two cutoffs are read from
-# mscore-results.csv, the same file the working paper ships. A year flags when
-# its score is above the cutoff, which is the rule in mscore.py. Displayed
-# scores are those values at two decimals, and the build refuses to print one
-# the paper does not itself state. The visitor can move the cutoff; the
-# recorded pair, -1.78 and -2.22, stays on the page either way.
-SCREEN_PIECE = "flagged-in-hindsight.html"
-SCREEN_LO, SCREEN_HI = -4.0, -1.0
-
-
-def _screen_pct(value):
-    return (value - SCREEN_LO) / (SCREEN_HI - SCREEN_LO) * 100.0
-
-
-def _screen_minus(digits):
-    return "\u2212" + digits
-
-
-def _nword(n):
-    words = ["none", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"]
-    return words[n] if 0 <= n < len(words) else str(n)
-
-
-def screen_facts():
-    """The fraud screen, from the results table. Nothing here is typed."""
-    path = os.path.join(ROOT, SCREEN_PIECE)
-    table = os.path.join(ROOT, "mscore-results.csv")
-    with open(table, encoding="utf-8", newline="") as fh:
-        reader = csv.DictReader(fh)
-        cut_cols = []
-        for name in reader.fieldnames or []:
-            if name.startswith("flag_at_"):
-                cut_cols.append((float(name[len("flag_at_"):]), name))
-        rows = list(reader)
-    if len(cut_cols) < 2:
-        raise SystemExit("mscore-results.csv: expected two flag_at_ cutoffs")
-    cut_cols.sort()
-    loose, loose_col = cut_cols[0]
-    std, std_col = cut_cols[-1]
-    scored, other = [], []
-    for row in rows:
-        try:
-            score = float(row["M_score"])
-        except (TypeError, ValueError):
-            other.append(row)
-            continue
-        for cut, col in cut_cols:
-            got = (row.get(col) or "").strip().lower()
-            expect = "yes" if score > cut else "no"
-            if got != expect:
-                raise SystemExit("mscore-results.csv: %s %s is %s at %s, the score says %s"
-                                 % (row.get("case"), row.get("test_year"), got, col, expect))
-        scored.append({"case": row["case"], "year": row["test_year"],
-                       "label": "%s %s" % (row["case"], row["test_year"]),
-                       "m": score, "shown": f"{abs(score):.2f}"})
-    if not scored:
-        raise SystemExit("mscore-results.csv: no scored company-year")
-    readable = open(path, encoding="utf-8", errors="ignore").read()
-    readable = re.sub(r"<(script|style)\b[^>]*>.*?</\1>", " ", readable, flags=re.S | re.I)
-    readable = html.unescape(re.sub(r"<[^>]+>", " ", readable))
-    for token in [f"{abs(std):.2f}", f"{abs(loose):.2f}"] + [y["shown"] for y in scored]:
-        if token not in readable:
-            raise SystemExit("screen: %s is not stated in %s" % (token, SCREEN_PIECE))
-    flagged = sum(1 for y in scored if y["m"] > std)
-    between = [y for y in scored if y["m"] > loose and y["m"] <= std]
-    if len(between) == 1:
-        cross = between[0]["label"] + " does"
-    elif between:
-        cross = ", ".join(y["label"] for y in between[:-1]) + " and " + between[-1]["label"] + " do"
-    else:
-        cross = "no scored year does"
-    groups = {}
-    for row in other:
-        groups.setdefault(row["M_score"], []).append(row["case"])
-    marks = []
-    for status, names in groups.items():
-        if re.search(r"\d", status or ""):
-            raise SystemExit("mscore-results.csv: unscored status %r carries a numeral the screen will not guess" % status)
-        if len(names) == 1:
-            marks.append("%s is marked %s" % (names[0], status))
-        else:
-            marks.append("%s and %s are marked %s" % (", ".join(names[:-1]), names[-1], status))
-    std_s, loose_s = f"{abs(std):.2f}", f"{abs(loose):.2f}"
-    record = ("At %s, %s of the scored years flag. At %s, %s. %s. "
-              "Known cases, chosen after the fact, are not a detection rate."
-              % (_screen_minus(std_s), _nword(flagged), _screen_minus(loose_s), cross,
-                 ". ".join(marks)))
-    return {"scored": scored, "std": std, "loose": loose, "std_s": std_s, "loose_s": loose_s,
-            "flagged": flagged, "n": len(scored), "record": record, "piece": SCREEN_PIECE}
-
-
-def tax_line():
-    """What the résumé says Alex did at work, in the résumé's own words."""
-    for e in RESUME_D.get("experience") or []:
-        pr = e.get("proof") or {}
-        if not (pr.get("value") and pr.get("unit")):
-            continue
-        when = " to ".join(x for x in ((e.get("from") or "").strip(), (e.get("to") or "").strip()) if x)
-        who = " ".join(x for x in (esc(e.get("title") or ""), "at " + esc(e.get("employer") or "")) if x.strip())
-        if when:
-            who += ", " + esc(when)
-        line = esc(pr.get("line") or "")
-        return ('<p class="screen-did">%s. %s <a href="resume.html#sec-experience">%s %s</a>.</p>'
-                % (who, line, esc(pr["value"]), esc(pr["unit"])))
-    return ""
-
-
-def evidence_href(role=None):
-    """Where the audit route opens the working paper. The anchor is content."""
-    roles = [role] if role else LENSES
-    for r in roles:
-        ev = (r or {}).get("evidence") or {}
-        hit = next((p for p in P if p["slug"] == ev.get("slug")), None)
-        if not hit:
-            continue
-        return hit["url"] + (("#" + ev["anchor"]) if ev.get("anchor") else "")
-    return SCREEN_PIECE
-
-
-def roles_line():
-    """The case is the audit door. Every other role is named once on the
-    first screen, so a reader hiring for tax or FP&A knows the site is
-    theirs too before scrolling."""
-    ev = next((r for r in LENSES if r.get("evidence")), None)
-    others = [r["label"] for r in LENSES if r is not ev]
-    if not others:
-        return ""
-    names = ", ".join(others[:-1]) + (" or " if len(others) > 1 else "") + others[-1]
-    return (f'<p class="screen-roles">Hiring for {esc(names)}? '
-            f'<a href="#lens">Choose your role</a></p>')
-
-
-def screen_block():
-    """The first screen's case: a verdict, the three scores, and a cutoff
-    the reader can move. With scripts off the slider is not shown and both
-    recorded cutoffs remain in the sentence."""
-    f = screen_facts()
-    href = evidence_href()
-    rows, marks = [], []
-    for y in f["scored"]:
-        rows.append(
-            '<li class="screen-year">'
-            '<span class="screen-who">%s</span>'
-            '<span class="screen-score">%s</span>'
-            '<span class="screen-call">missed</span>'
-            '</li>' % (esc(y["label"]), _screen_minus(y["shown"])))
-        marks.append('<i class="screen-mark" style="--at:%.1f%%"></i>' % _screen_pct(y["m"]))
-    payload = {"lo": SCREEN_LO, "hi": SCREEN_HI, "base": f["std"], "loose": f["loose"],
-               "years": [{"label": y["label"], "m": round(y["m"], 6)} for y in f["scored"]]}
-    data = json.dumps(payload, separators=(",", ":"), ensure_ascii=True).replace("<", "\\u003c")
-    caption = " ".join([
-        "0 of %d" % f["n"],
-        "company-years flagged at %s" % _screen_minus(f["std_s"]),
-        "Would you sign a screen that missed every year it could score?",
-        f["record"],
-        "Reset to %s" % _screen_minus(f["std_s"]),
-    ] + ["%s %s missed" % (y["label"], _screen_minus(y["shown"])) for y in f["scored"]])
-    CAPTIONS.append((caption, f["piece"]))
-    std_at, loose_at, now_at = _screen_pct(f["std"]), _screen_pct(f["loose"]), _screen_pct(f["std"])
-    return f'''<section class="screen" id="decision" aria-labelledby="screen-h">
-      <div class="screen-lead">
-        <p class="screen-kicker" id="screen-h">Working paper · <a href="{esc(href)}">Flagged in Hindsight</a></p>
-        <p class="screen-count" id="screen-count" aria-live="polite"><b>{f["flagged"]}</b><span> of {f["n"]}</span></p>
-        <p class="screen-unit">company-years flagged at <span id="screen-cut">{_screen_minus(f["std_s"])}</span></p>
-        <p class="screen-ask" id="screen-ask">Would you sign a screen that missed every year it could score?</p>
-        <p class="screen-do"><a class="screen-go" href="{esc(href)}">Open the working paper <span aria-hidden="true">&#8594;</span></a></p>
-        {roles_line()}
-      </div>
-      <div class="screen-plot">
-        <ol class="screen-years">{"".join(rows)}</ol>
-        <div class="screen-field" aria-hidden="true">
-          <i class="screen-base"></i>
-          {"".join(marks)}
-          <i class="screen-tick" style="--at:{loose_at:.1f}%"><b>{_screen_minus(f["loose_s"])}</b></i>
-          <i class="screen-tick screen-tick-std" style="--at:{std_at:.1f}%"><b>{_screen_minus(f["std_s"])}</b></i>
-          <i class="screen-now" id="screen-now" style="--at:{now_at:.1f}%"></i>
-        </div>
-        <div class="screen-controls jsonly">
-          <label class="screen-slider" for="screen-thr">Move the cutoff
-            <input id="screen-thr" type="range" min="{SCREEN_LO:.0f}" max="{SCREEN_HI:.0f}" step="0.01" value="{f["std"]:.2f}">
-          </label>
-          <button type="button" class="screen-reset" id="screen-reset">Reset to {_screen_minus(f["std_s"])}</button>
-        </div>
-        <script type="application/json" id="screen-data">{data}</script>
-      </div>
-      <p class="screen-record">{esc(f["record"])}</p>
-      <p class="screen-src">Scores read from <a href="mscore-results.csv">mscore-results.csv</a>, computed by <a href="mscore.py">mscore.py</a> on <a href="inputs-as-filed.csv">inputs-as-filed.csv</a>.</p>
-    </section>'''
-
-
 # The lens: who is reading, and what to show them. The roles are content,
 # written in content/pieces.json under "lenses"; the build only lays them out.
 # A role's first three pieces are its flagships, and every piece it names is
@@ -2345,6 +2156,17 @@ def lens_pieces(role):
     return [by[s] for s in role.get("pieces", []) if s in by]
 
 
+def evidence_href(role):
+    """Where a role's evidence opens: its piece, at the anchor the role names.
+    The anchor is content, in content/pieces.json; check 9 holds that the
+    piece is listed and carries it."""
+    ev = (role or {}).get("evidence") or {}
+    hit = next((p for p in P if p["slug"] == ev.get("slug")), None)
+    if not hit:
+        return None
+    return hit["url"] + (("#" + ev["anchor"]) if ev.get("anchor") else "")
+
+
 def lens_block():
     """The chooser and one panel per role, plus Everything, which is the
     site as it was: no panel text claims anything the role's pieces do not."""
@@ -2353,13 +2175,13 @@ def lens_block():
     # each panel follows its own button, so CSS can show the chosen one with
     # no script (:has); flex order lays the buttons out in a row, panels below
     opts = [("all", "Everything")] + [(r["id"], r["label"]) for r in LENSES]
-    panels = ['<div class="lens-panel" data-lens="all"><p class="lens-line">Open the fraud-screen case first. '
-              'A role keeps the same person and changes which pieces come next.</p></div>']
+    panels = ['<div class="lens-panel" data-lens="all"><p class="lens-line">Every piece, lit. '
+              'Choose a role and the sphere lights the work that matters for it, with the three pieces to open first.</p></div>']
     for r in LENSES:
         ps = lens_pieces(r)
         skills = "".join(f"<li>{esc(k)}</li>" for k in r.get("skills", []))
         flags = "".join(
-            f'<li><a href="{esc(evidence_href(r) if p["slug"] == (r.get("evidence") or {}).get("slug") else p["url"])}">{esc(p["t"])}</a><span>{esc(p["s"])}</span></li>'
+            f'<li><a href="{esc((evidence_href(r) or p["url"]) if p["slug"] == (r.get("evidence") or {}).get("slug") else p["url"])}">{esc(p["t"])}</a><span>{esc(p["s"])}</span></li>'
             for p in ps[:LENS_FLAGSHIPS])
         more = len(ps) - min(len(ps), LENS_FLAGSHIPS)
         tail = (f'<p class="lens-more">{more} more lit on the sphere.</p>' if more > 0 else "")
@@ -2440,17 +2262,15 @@ def page_index():
         for i, p in enumerate(tools, 1))
     lifts_count = (f'{len(LIFTS)} lifted on the <a class="inlink" href="research.html">research shelf</a>')
 
-    opening = screen_facts()
     body = f"""<div class="shell descent">
-  <section class="stage opening" aria-label="Who this is">
-    <div class="opening-who">
+  <section class="stage" aria-label="Who this is">
     {eyebrow_chip()}
     {hero_identity()}
     <p class="display">{S["headline"]}</p>
-    {tax_line()}
-    </div>
-    {screen_block()}
     {lens_block()}
+    <p class="method">Every figure below is counted from the published files by the build, never typed. The notes define each column and state every exception.</p>
+    {corpus_line()}
+    {start_here()}
   </section>
   <div class="descent-globe">
     <div class="stage-globe">
@@ -2468,9 +2288,6 @@ def page_index():
   </div>
   <section class="band statement" id="statement" aria-labelledby="stmt-h">
     {sect_head(1, "Statement of work", f"{len(feats)} featured pieces, then every origin, then the whole. As a row reaches the reading line the sphere turns to face that document.", f'<a class="inlink" href="#notes">Notes 1 to 6 &#8595;</a>', "stmt-h")}
-    <p class="method">Every figure in this count is taken from the published files by the build, never typed. The notes define each column and state every exception.</p>
-    {corpus_line()}
-    {start_here()}
     <div class="pane">
       <table class="st">
         {stmt_head_cells()}
@@ -2559,9 +2376,9 @@ def page_index():
 </section>
 """
     return head(f"{SHORT} · portfolio",
-                f"{SHORT}, Accounting and Financial Management at Waterloo, "
-                f"hiring for {COOP_TERM}. A fraud screen scored {opening['n']} company-years "
-                f"and flagged {opening['flagged']} at the standard cutoff.",
+                f"Research, study tools and references by Alex Rajcoomar, Accounting "
+                f"and Financial Management at Waterloo. {len(P)} pieces, "
+                f"{TOTAL_WORDS:,} words, all of them running.",
                 "index.html", extra="\n" + jsonld_site()) + body + foot()
 
 # The specimen figure shown beside the lead belongs to one particular piece,
@@ -2626,10 +2443,15 @@ def page_tools():
     # bank, so it is counted apart from the drill engines it would otherwise
     # join; the tag in content/pieces.json says which is which.
     n_lab   = sum(1 for p in items if not p["is_doc"] and "Simulation" in p["tags"])
-    n_drill = sum(1 for p in items if not p["is_doc"]) - n_lab
-    n_full  = len(items) - n_drill - n_lab
+    # an instrument reads a recorded model rather than holding a question
+    # bank, so it is counted apart too; the tag says which
+    n_ins   = sum(1 for p in items if not p["is_doc"] and "Instrument" in p["tags"] and "Simulation" not in p["tags"])
+    n_drill = sum(1 for p in items if not p["is_doc"]) - n_lab - n_ins
+    n_full  = len(items) - n_drill - n_lab - n_ins
     lab = (f" {n_lab} {'is a laboratory that computes its specimens' if n_lab == 1 else 'are laboratories that compute their specimens'}"
            f" live, and carr{'ies' if n_lab == 1 else 'y'} no reading time either." if n_lab else "")
+    lab += (f" {n_ins} {'is an instrument that reads a recorded model' if n_ins == 1 else 'are instruments that read a recorded model'}"
+            f" and checks itself against it on every build." if n_ins else "")
     rows = [shelf_list_head()] + [shelf_row(k, p) for k, p in enumerate(items, 1)]
     rows.append(shelf_subtotal(f"Tools, {len(items)} pieces, counted once on their own shelves", items))
     body = f"""<div class="hero tight shell">
@@ -3625,7 +3447,55 @@ MOBILE_FIT_ART = """
 </style>
 """
 
+def _fit_block(why, rules, always=""):
+    return ('\n<style id="__mobile_fit">\n/* Injected by the site build. ' + why +
+            '\n   Nothing else about the layout is touched. */\n' + always + '@media screen and (max-width:40rem){\n' +
+            rules + '\n}\n</style>\n')
+
+# Measured at 320px before these rules, document width against the viewport:
+# afm241-cheat-sheet 353, brittle-network 405, crucible-run-0-transcript 644,
+# crucible-run-b-transcript 590, crucible-run-c-transcript 951,
+# ifrs15-judgment-trainer 328, predictive-history 331. After them, 320 each.
+MOBILE_FIT_TRANSCRIPT = _fit_block(
+    "A round cites its sources as bare addresses written\n"
+    "   in the prose, not as links, so case-method.css's rule for links never\n"
+    "   reaches them; one such address has no break the browser would take and set\n"
+    "   the width of the whole transcript. It may now break inside a word; a <pre>\n"
+    "   block keeps its alignment and scrolls in its own frame.",
+    "  body{overflow-wrap:break-word}")
+
+MOBILE_FIT = {
+    "afm241-cheat-sheet.html": _fit_block(
+        "The sheet sets its stages and its numbers as single\n"
+        "   rows of equal columns, which cannot shrink below their longest word; on\n"
+        "   a phone they fold into more rows.",
+        "  .stages{grid-template-columns:repeat(3,minmax(0,1fr))}\n"
+        "  .numbers{grid-template-columns:repeat(2,minmax(0,1fr))}"),
+    "brittle-network.html": _fit_block(
+        "The programme chart is a label column and a row of\n"
+        "   time columns; on a phone it keeps that shape and scrolls inside its own\n"
+        "   frame, the same trade the page's tables make, and a bar's label may take\n"
+        "   a second line. At every width each phase's label starts its own row:\n"
+        "   left to the grid's flow, the second phase's label landed in the first\n"
+        "   row's last column.",
+        "  .gantt{overflow-x:auto;grid-template-columns:96px repeat(6,minmax(72px,1fr))}\n"
+        "  .gantt .bar{height:auto;min-height:22px;padding:3px 8px;line-height:1.3}",
+        ".gantt .gl{grid-column:1}\n"),
+    "crucible-run-0-transcript.html": MOBILE_FIT_TRANSCRIPT,
+    "crucible-run-b-transcript.html": MOBILE_FIT_TRANSCRIPT,
+    "crucible-run-c-transcript.html": MOBILE_FIT_TRANSCRIPT,
+    "ifrs15-judgment-trainer.html": _fit_block(
+        "The tabs sat on one line a little wider than a\n"
+        "   phone, which put the last one partly out of reach; they wrap.",
+        "  .tabs{flex-wrap:wrap}"),
+    "predictive-history.html": _fit_block(
+        "The reading paths in the top bar sat on one\n"
+        "   line wider than the bar's text column; they wrap.",
+        "  .paths{flex-wrap:wrap;max-width:100%}"),
+}
+
 OVERFLOWING = {
+    **MOBILE_FIT,
     "afm274-capital-structure.html": MOBILE_FIT_FULL,
     "afm291-field-manual.html": MOBILE_FIT_FULL,
     "afm291-journal-entries.html": MOBILE_FIT_FULL,
@@ -8053,6 +7923,26 @@ def check_site():
         if actual41.get(selector41, {}).get(property41) != value41:
             fail41("the lineage omits a required visible, measured mark style")
 
+    # 43. the Tax lens case. Every amount on would-you-sign.html is the
+    # arithmetic of the fictional rows in content/sign-case.json: the module
+    # that writes the page renders its region again here, and the page must
+    # be that region byte for byte. A figure edited on the page, or a row
+    # edited in the content without the page being rewritten, is refused.
+    import sign_case
+    t43 = T["signcase"] = {"slips": 0, "rows": 0, "outcomes": 0, "wrong": 0}
+    file43 = sign_case.PAGE
+    look("43", file43)
+    try:
+        f43 = sign_case.facts()
+        t43["slips"], t43["rows"] = len(f43["env"]), len(f43["key"])
+        t43["outcomes"] = len(sign_case._outcomes(f43))
+        why43 = sign_case.stale()
+    except SystemExit as e43:
+        why43 = str(e43)
+    if why43:
+        t43["wrong"] += 1
+        problems.append(_p("43", file43 + ": " + why43))
+
     # 42. the thumb index. Read every generated page back with a parser of
     # its own, never with the emitter's pattern, and hold the index to the
     # page it stands on: a page with three or more section heads carries one
@@ -8195,6 +8085,99 @@ def check_site():
             t42["wrong"] += 1
             problems.append(_p("42", "%s: carries %d tabs for %d section heads; a tab stands for nothing"
                                      % (f, len(tabs42), len(heads42))))
+
+    # 44. the desk. dollarama-desk.html prints figures read off the
+    # recorded valuation, and carries a script the browser runs over them.
+    # Held here: the model embedded in the page is the one build/desk.py
+    # reads from content/valuation-output.json, cent for cent; the page's
+    # own engine, read back out of the finished page and run under node,
+    # returns every figure desk.parity() computes (every lattice cell, the
+    # two orders of the bridge, the order-independent split, the bounds and
+    # the answer); and the numerals the reader sees in the main element are
+    # exactly the ones a fresh render prints, so none was typed or left
+    # stale. Without node the engine is not run and the check fails, since a
+    # parity check that does not run holds nothing.
+    t44 = T["desk"] = {"cells": 0, "compared": 0, "numerals": 0, "wrong": 0}
+    file44 = "dollarama-desk.html"
+    path44 = os.path.join(OUT, file44)
+    if any(x["url"] == file44 for x in P):
+        look("44", file44)
+
+        def fail44(msg):
+            t44["wrong"] += 1
+            problems.append(_p("44", file44 + ": " + msg))
+
+        text44 = open(path44, encoding="utf-8", errors="ignore").read() if os.path.exists(path44) else ""
+        try:
+            want44 = desk_mod.model()
+        except SystemExit as e44:
+            want44 = None
+            fail44("the recorded valuation cannot be read as a desk: %s" % e44)
+        mm44 = re.search(r'<script type="application/json" id="desk-model">(.*?)</script>', text44, re.S)
+        me44 = re.search(r'<script id="desk-engine">(.*?)</script>', text44, re.S)
+        if not mm44 or not me44:
+            fail44("carries no embedded model or no engine")
+        elif want44 is not None:
+            try:
+                got44 = json.loads(mm44.group(1))
+            except ValueError:
+                got44 = None
+            t44["cells"] = sum(len(r) for r in want44["lattice"])
+            if got44 != json.loads(json.dumps(want44)):
+                fail44("the embedded model is not the one content/valuation-output.json records")
+            node44 = shutil.which("node")
+            if not node44:
+                fail44("node is not on the path, so the engine was not run against the record")
+            else:
+                fd44, tmp44 = tempfile.mkstemp(suffix=".js")
+                with os.fdopen(fd44, "w", encoding="utf-8") as fh:
+                    fh.write(me44.group(1) + "\nprocess.stdout.write(JSON.stringify(DeskEngine.parity("
+                             + json.dumps(want44) + ")));\n")
+                try:
+                    r44 = subprocess.run([node44, tmp44], capture_output=True, text=True, timeout=60)
+                finally:
+                    os.unlink(tmp44)
+                try:
+                    ran44 = json.loads(r44.stdout) if r44.returncode == 0 else None
+                except ValueError:
+                    ran44 = None
+                if ran44 is None:
+                    fail44("the engine did not run: %s" % ((r44.stderr or "").strip().splitlines() or ["no output"])[-1][:120])
+                else:
+                    ref44 = desk_mod.parity(want44)
+                    t44["compared"] = desk_mod.leaves(ref44)
+                    bad44 = []
+
+                    def walk44(a, b, at):
+                        if isinstance(a, dict):
+                            for k in a:
+                                walk44(a[k], (b or {}).get(k) if isinstance(b, dict) else None, at + "." + k)
+                        elif isinstance(a, list):
+                            for i, v in enumerate(a):
+                                walk44(v, b[i] if isinstance(b, list) and i < len(b) else None, "%s[%d]" % (at, i))
+                        elif a != b:
+                            bad44.append("%s: engine %r, record %r" % (at, b, a))
+                    walk44(ref44, ran44, "parity")
+                    if bad44:
+                        fail44("the engine disagrees with the record on %d of %d figures, first %s"
+                               % (len(bad44), t44["compared"], bad44[0]))
+
+            def nums44(t):
+                mt = re.search(r'<main id="main">(.*?)</main>', t, re.S)
+                body = re.sub(r"<(script|style)\b[^>]*>.*?</\1>", " ", mt.group(1) if mt else "", flags=re.S | re.I)
+                return sorted(re.findall(r"\d[\d,]*(?:\.\d+)?", html.unescape(re.sub(r"<[^>]+>", " ", body))))
+            try:
+                fresh44 = nums44(desk_mod.render(want44))
+            except SystemExit as e44:
+                fresh44 = None
+                fail44("a fresh render refuses: %s" % e44)
+            if fresh44 is not None:
+                seen44 = nums44(text44)
+                t44["numerals"] = len(seen44)
+                if seen44 != fresh44:
+                    extra = sorted(set(seen44) - set(fresh44)) or sorted(set(fresh44) - set(seen44))
+                    fail44("prints numerals a fresh render of the record does not (%s); run build/desk.py"
+                           % ", ".join(extra[:4] or ["a count differs"]))
 
     # 33. the editor. admin.html is hand-maintained and the build never
     # writes it. Held here: the file is byte-identical to the bytes this run
