@@ -6,7 +6,7 @@ This script never touches a piece's own HTML except to give it a way back
 into the site, and it never touches the stylesheet. Run by the GitHub
 Action on every push, so the site relists itself.
 """
-import datetime, hashlib, html, json, math, os, re, shutil, struct, subprocess, sys, tempfile
+import csv, datetime, hashlib, html, json, math, os, re, shutil, struct, subprocess, sys, tempfile
 
 ROOT    = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONTENT = json.load(open(os.path.join(ROOT, "content", "pieces.json"), encoding="utf-8"))
@@ -64,6 +64,18 @@ TODAY    = datetime.date.today()
 # the footer of every page used to print the old address while linking to the
 # new one, which is the single contradiction this site cannot afford.
 HOST     = SITE_URL.split("//", 1)[-1].rstrip("/")
+# The site's own former addresses. GitHub still answers on the first one and
+# redirects it here, so a page that prints it is not broken, only stale, and
+# the build corrects it. Only these are corrected: another person's site that
+# happens to live on github.io is a citation, and rewriting it to this host
+# sent a reader of five-shall-paragraphs to a book that is not here.
+FORMER_HOSTS = ("alexrajcoomar.github.io",)
+# Other people's github.io sites that a piece cites by name, each with the
+# work it hosts. Anything on github.io that is neither this host, a former
+# one, nor named here fails check 2.
+CITED_HOSTS = {
+    "koenderks.github.io": "Derks, Statistical Audit Sampling with R",
+}
 
 # The colophon describes the font subset in numbers, so those numbers are
 # measured from the shipped file and the cmap the subset was cut to, the same
@@ -2124,6 +2136,254 @@ def sect_head(num, title, note="", count="", hid=None):
             + (f'    <span class="count">{count}</span>\n' if count else "")
             + '  </div>')
 
+# The opening case. The three scored years and the two cutoffs are read from
+# mscore-results.csv, the same file the working paper ships. A year flags when
+# its score is above the cutoff, which is the rule in mscore.py. Displayed
+# scores are those values at two decimals, and the build refuses to print one
+# the paper does not itself state. The visitor can move the cutoff; the
+# recorded pair, -1.78 and -2.22, stays on the page either way.
+SCREEN_PIECE = "flagged-in-hindsight.html"
+SCREEN_LO, SCREEN_HI = -4.0, -1.0
+
+
+def _screen_pct(value):
+    return (value - SCREEN_LO) / (SCREEN_HI - SCREEN_LO) * 100.0
+
+
+def _screen_minus(digits):
+    return "\u2212" + digits
+
+
+def _nword(n):
+    words = ["none", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"]
+    return words[n] if 0 <= n < len(words) else str(n)
+
+
+def screen_facts():
+    """The fraud screen, from the results table. Nothing here is typed."""
+    path = os.path.join(ROOT, SCREEN_PIECE)
+    table = os.path.join(ROOT, "mscore-results.csv")
+    with open(table, encoding="utf-8", newline="") as fh:
+        reader = csv.DictReader(fh)
+        cut_cols = []
+        for name in reader.fieldnames or []:
+            if name.startswith("flag_at_"):
+                cut_cols.append((float(name[len("flag_at_"):]), name))
+        rows = list(reader)
+    if len(cut_cols) < 2:
+        raise SystemExit("mscore-results.csv: expected two flag_at_ cutoffs")
+    cut_cols.sort()
+    loose, loose_col = cut_cols[0]
+    std, std_col = cut_cols[-1]
+    scored, other = [], []
+    for row in rows:
+        try:
+            score = float(row["M_score"])
+        except (TypeError, ValueError):
+            other.append(row)
+            continue
+        for cut, col in cut_cols:
+            got = (row.get(col) or "").strip().lower()
+            expect = "yes" if score > cut else "no"
+            if got != expect:
+                raise SystemExit("mscore-results.csv: %s %s is %s at %s, the score says %s"
+                                 % (row.get("case"), row.get("test_year"), got, col, expect))
+        scored.append({"case": row["case"], "year": row["test_year"],
+                       "label": "%s %s" % (row["case"], row["test_year"]),
+                       "m": score, "shown": f"{abs(score):.2f}"})
+    if not scored:
+        raise SystemExit("mscore-results.csv: no scored company-year")
+    readable = open(path, encoding="utf-8", errors="ignore").read()
+    readable = re.sub(r"<(script|style)\b[^>]*>.*?</\1>", " ", readable, flags=re.S | re.I)
+    readable = html.unescape(re.sub(r"<[^>]+>", " ", readable))
+    for token in [f"{abs(std):.2f}", f"{abs(loose):.2f}"] + [y["shown"] for y in scored]:
+        if token not in readable:
+            raise SystemExit("screen: %s is not stated in %s" % (token, SCREEN_PIECE))
+    flagged = sum(1 for y in scored if y["m"] > std)
+    between = [y for y in scored if y["m"] > loose and y["m"] <= std]
+    if len(between) == 1:
+        cross = between[0]["label"] + " does"
+    elif between:
+        cross = ", ".join(y["label"] for y in between[:-1]) + " and " + between[-1]["label"] + " do"
+    else:
+        cross = "no scored year does"
+    groups = {}
+    for row in other:
+        groups.setdefault(row["M_score"], []).append(row["case"])
+    marks = []
+    for status, names in groups.items():
+        if re.search(r"\d", status or ""):
+            raise SystemExit("mscore-results.csv: unscored status %r carries a numeral the screen will not guess" % status)
+        if len(names) == 1:
+            marks.append("%s is marked %s" % (names[0], status))
+        else:
+            marks.append("%s and %s are marked %s" % (", ".join(names[:-1]), names[-1], status))
+    std_s, loose_s = f"{abs(std):.2f}", f"{abs(loose):.2f}"
+    record = ("At %s, %s of the scored years flag. At %s, %s. %s. "
+              "Known cases, chosen after the fact, are not a detection rate."
+              % (_screen_minus(std_s), _nword(flagged), _screen_minus(loose_s), cross,
+                 ". ".join(marks)))
+    return {"scored": scored, "std": std, "loose": loose, "std_s": std_s, "loose_s": loose_s,
+            "flagged": flagged, "n": len(scored), "record": record, "piece": SCREEN_PIECE}
+
+
+def tax_line():
+    """What the résumé says Alex did at work, in the résumé's own words."""
+    for e in RESUME_D.get("experience") or []:
+        pr = e.get("proof") or {}
+        if not (pr.get("value") and pr.get("unit")):
+            continue
+        when = " to ".join(x for x in ((e.get("from") or "").strip(), (e.get("to") or "").strip()) if x)
+        who = " ".join(x for x in (esc(e.get("title") or ""), "at " + esc(e.get("employer") or "")) if x.strip())
+        if when:
+            who += ", " + esc(when)
+        line = esc(pr.get("line") or "")
+        return ('<p class="screen-did">%s. %s <a href="resume.html#sec-experience">%s %s</a>.</p>'
+                % (who, line, esc(pr["value"]), esc(pr["unit"])))
+    return ""
+
+
+def evidence_href(role=None):
+    """Where the audit route opens the working paper. The anchor is content."""
+    roles = [role] if role else LENSES
+    for r in roles:
+        ev = (r or {}).get("evidence") or {}
+        hit = next((p for p in P if p["slug"] == ev.get("slug")), None)
+        if not hit:
+            continue
+        return hit["url"] + (("#" + ev["anchor"]) if ev.get("anchor") else "")
+    return SCREEN_PIECE
+
+
+def roles_line():
+    """The case is the audit door. Every other role is named once on the
+    first screen, so a reader hiring for tax or FP&A knows the site is
+    theirs too before scrolling."""
+    ev = next((r for r in LENSES if r.get("evidence")), None)
+    others = [r["label"] for r in LENSES if r is not ev]
+    if not others:
+        return ""
+    names = ", ".join(others[:-1]) + (" or " if len(others) > 1 else "") + others[-1]
+    return (f'<p class="screen-roles">Hiring for {esc(names)}? '
+            f'<a href="#lens">Choose your role</a></p>')
+
+
+def screen_block():
+    """The first screen's case: a verdict, the three scores, and a cutoff
+    the reader can move. With scripts off the slider is not shown and both
+    recorded cutoffs remain in the sentence."""
+    f = screen_facts()
+    href = evidence_href()
+    rows, marks = [], []
+    for y in f["scored"]:
+        rows.append(
+            '<li class="screen-year">'
+            '<span class="screen-who">%s</span>'
+            '<span class="screen-score">%s</span>'
+            '<span class="screen-call">missed</span>'
+            '</li>' % (esc(y["label"]), _screen_minus(y["shown"])))
+        marks.append('<i class="screen-mark" style="--at:%.1f%%"></i>' % _screen_pct(y["m"]))
+    payload = {"lo": SCREEN_LO, "hi": SCREEN_HI, "base": f["std"], "loose": f["loose"],
+               "years": [{"label": y["label"], "m": round(y["m"], 6)} for y in f["scored"]]}
+    data = json.dumps(payload, separators=(",", ":"), ensure_ascii=True).replace("<", "\\u003c")
+    caption = " ".join([
+        "0 of %d" % f["n"],
+        "company-years flagged at %s" % _screen_minus(f["std_s"]),
+        "Would you sign a screen that missed every year it could score?",
+        f["record"],
+        "Reset to %s" % _screen_minus(f["std_s"]),
+    ] + ["%s %s missed" % (y["label"], _screen_minus(y["shown"])) for y in f["scored"]])
+    CAPTIONS.append((caption, f["piece"]))
+    std_at, loose_at, now_at = _screen_pct(f["std"]), _screen_pct(f["loose"]), _screen_pct(f["std"])
+    return f'''<section class="screen" id="decision" aria-labelledby="screen-h">
+      <div class="screen-lead">
+        <p class="screen-kicker" id="screen-h">Working paper · <a href="{esc(href)}">Flagged in Hindsight</a></p>
+        <p class="screen-count" id="screen-count" aria-live="polite"><b>{f["flagged"]}</b><span> of {f["n"]}</span></p>
+        <p class="screen-unit">company-years flagged at <span id="screen-cut">{_screen_minus(f["std_s"])}</span></p>
+        <p class="screen-ask" id="screen-ask">Would you sign a screen that missed every year it could score?</p>
+        <p class="screen-do"><a class="screen-go" href="{esc(href)}">Open the working paper <span aria-hidden="true">&#8594;</span></a></p>
+        {roles_line()}
+      </div>
+      <div class="screen-plot">
+        <ol class="screen-years">{"".join(rows)}</ol>
+        <div class="screen-field" aria-hidden="true">
+          <i class="screen-base"></i>
+          {"".join(marks)}
+          <i class="screen-tick" style="--at:{loose_at:.1f}%"><b>{_screen_minus(f["loose_s"])}</b></i>
+          <i class="screen-tick screen-tick-std" style="--at:{std_at:.1f}%"><b>{_screen_minus(f["std_s"])}</b></i>
+          <i class="screen-now" id="screen-now" style="--at:{now_at:.1f}%"></i>
+        </div>
+        <div class="screen-controls jsonly">
+          <label class="screen-slider" for="screen-thr">Move the cutoff
+            <input id="screen-thr" type="range" min="{SCREEN_LO:.0f}" max="{SCREEN_HI:.0f}" step="0.01" value="{f["std"]:.2f}">
+          </label>
+          <button type="button" class="screen-reset" id="screen-reset">Reset to {_screen_minus(f["std_s"])}</button>
+        </div>
+        <script type="application/json" id="screen-data">{data}</script>
+      </div>
+      <p class="screen-record">{esc(f["record"])}</p>
+      <p class="screen-src">Scores read from <a href="mscore-results.csv">mscore-results.csv</a>, computed by <a href="mscore.py">mscore.py</a> on <a href="inputs-as-filed.csv">inputs-as-filed.csv</a>.</p>
+    </section>'''
+
+
+# The lens: who is reading, and what to show them. The roles are content,
+# written in content/pieces.json under "lenses"; the build only lays them out.
+# A role's first three pieces are its flagships, and every piece it names is
+# lit on the home sphere when it is chosen. The choice is a set of radio
+# buttons, so it works with no script at all: CSS shows the chosen panel. With
+# scripts, the address carries the choice (/?lens=audit), so an application
+# can link straight to the version of the site made for its reader, and the
+# sphere lights that role's documents. Nothing moves until the reader chooses.
+LENSES = [r for r in (CONTENT.get("lenses") or {}).get("roles", []) if r.get("id")]
+LENS_FLAGSHIPS = 3
+
+
+def lens_pieces(role):
+    """The listed pieces a role names, in its order; a name that is not a
+    listed piece is dropped here and reported by check 9."""
+    by = {p["slug"]: p for p in P}
+    return [by[s] for s in role.get("pieces", []) if s in by]
+
+
+def lens_block():
+    """The chooser and one panel per role, plus Everything, which is the
+    site as it was: no panel text claims anything the role's pieces do not."""
+    if not LENSES:
+        return ""
+    # each panel follows its own button, so CSS can show the chosen one with
+    # no script (:has); flex order lays the buttons out in a row, panels below
+    opts = [("all", "Everything")] + [(r["id"], r["label"]) for r in LENSES]
+    panels = ['<div class="lens-panel" data-lens="all"><p class="lens-line">Open the fraud-screen case first. '
+              'A role keeps the same person and changes which pieces come next.</p></div>']
+    for r in LENSES:
+        ps = lens_pieces(r)
+        skills = "".join(f"<li>{esc(k)}</li>" for k in r.get("skills", []))
+        flags = "".join(
+            f'<li><a href="{esc(evidence_href(r) if p["slug"] == (r.get("evidence") or {}).get("slug") else p["url"])}">{esc(p["t"])}</a><span>{esc(p["s"])}</span></li>'
+            for p in ps[:LENS_FLAGSHIPS])
+        more = len(ps) - min(len(ps), LENS_FLAGSHIPS)
+        tail = (f'<p class="lens-more">{more} more lit on the sphere.</p>' if more > 0 else "")
+        panels.append(
+            f'<div class="lens-panel" data-lens="{esc(r["id"])}">'
+            f'<p class="lens-line">{esc(r.get("line", ""))}</p>'
+            f'<div class="lens-cols"><div><p class="lens-h">Skills</p><ul class="lens-skills">{skills}</ul></div>'
+            f'<div><p class="lens-h">Open first</p><ol class="lens-flag">{flags}</ol>{tail}</div></div></div>')
+    parts = []
+    for (rid, label), panel in zip(opts, panels):
+        checked = " checked" if rid == "all" else ""
+        # the radio lies over its own button, so the focus ring is drawn on
+        # the element that has focus, not on a label beside a hidden one
+        parts.append(f'<span class="lens-opt"><input type="radio" name="lens" id="lens-{esc(rid)}" value="{esc(rid)}"{checked}>'
+                     f'<label for="lens-{esc(rid)}">{esc(label)}</label></span>{panel}')
+    data = json.dumps({r["id"]: [p["url"] for p in lens_pieces(r)] for r in LENSES},
+                      separators=(",", ":"), ensure_ascii=False)
+    return (f'<fieldset class="lens" id="lens">\n'
+            f'      <legend class="lens-lab">I&#8217;m hiring for</legend>\n'
+            f'      <div class="lens-opts">{"".join(parts)}</div>\n'
+            f'      <script type="application/json" id="lens-roles">{data}</script>\n'
+            f'    </fieldset>')
+
+
 def page_index():
     feats  = featured_pieces()[:HOME_ROWS]
     gt = figs.group_totals()
@@ -2180,14 +2440,17 @@ def page_index():
         for i, p in enumerate(tools, 1))
     lifts_count = (f'{len(LIFTS)} lifted on the <a class="inlink" href="research.html">research shelf</a>')
 
+    opening = screen_facts()
     body = f"""<div class="shell descent">
-  <section class="stage" aria-label="Who this is">
+  <section class="stage opening" aria-label="Who this is">
+    <div class="opening-who">
     {eyebrow_chip()}
     {hero_identity()}
     <p class="display">{S["headline"]}</p>
-    <p class="method">Every figure below is counted from the published files by the build, never typed. The notes define each column and state every exception.</p>
-    {corpus_line()}
-    {start_here()}
+    {tax_line()}
+    </div>
+    {screen_block()}
+    {lens_block()}
   </section>
   <div class="descent-globe">
     <div class="stage-globe">
@@ -2205,6 +2468,9 @@ def page_index():
   </div>
   <section class="band statement" id="statement" aria-labelledby="stmt-h">
     {sect_head(1, "Statement of work", f"{len(feats)} featured pieces, then every origin, then the whole. As a row reaches the reading line the sphere turns to face that document.", f'<a class="inlink" href="#notes">Notes 1 to 6 &#8595;</a>', "stmt-h")}
+    <p class="method">Every figure in this count is taken from the published files by the build, never typed. The notes define each column and state every exception.</p>
+    {corpus_line()}
+    {start_here()}
     <div class="pane">
       <table class="st">
         {stmt_head_cells()}
@@ -2293,9 +2559,9 @@ def page_index():
 </section>
 """
     return head(f"{SHORT} · portfolio",
-                f"Research, study tools and references by Alex Rajcoomar, Accounting "
-                f"and Financial Management at Waterloo. {len(P)} pieces, "
-                f"{TOTAL_WORDS:,} words, all of them running.",
+                f"{SHORT}, Accounting and Financial Management at Waterloo, "
+                f"hiring for {COOP_TERM}. A fraud screen scored {opening['n']} company-years "
+                f"and flagged {opening['flagged']} at the standard cutoff.",
                 "index.html", extra="\n" + jsonld_site()) + body + foot()
 
 # The specimen figure shown beside the lead belongs to one particular piece,
@@ -2356,8 +2622,14 @@ def page_research():
 
 def page_tools():
     items = [p for p in P if p["k"] == "Tool"]
-    n_drill = sum(1 for p in items if not p["is_doc"])
-    n_full  = len(items) - n_drill
+    # A laboratory computes its specimen live rather than holding a question
+    # bank, so it is counted apart from the drill engines it would otherwise
+    # join; the tag in content/pieces.json says which is which.
+    n_lab   = sum(1 for p in items if not p["is_doc"] and "Simulation" in p["tags"])
+    n_drill = sum(1 for p in items if not p["is_doc"]) - n_lab
+    n_full  = len(items) - n_drill - n_lab
+    lab = (f" {n_lab} {'is a laboratory that computes its specimens' if n_lab == 1 else 'are laboratories that compute their specimens'}"
+           f" live, and carr{'ies' if n_lab == 1 else 'y'} no reading time either." if n_lab else "")
     rows = [shelf_list_head()] + [shelf_row(k, p) for k, p in enumerate(items, 1)]
     rows.append(shelf_subtotal(f"Tools, {len(items)} pieces, counted once on their own shelves", items))
     body = f"""<div class="hero tight shell">
@@ -2365,7 +2637,7 @@ def page_tools():
   <h1 class="h1">Interactive tools</h1>
   <p class="lede">{len(items)} things you use rather than read. {N_PWA} of them install to a phone home
   screen. {n_drill} are drill engines that hold their question banks in code, so they carry no reading
-  time: a drill has no length, only a session. The other {n_full} render{'s' if n_full == 1 else ''} a full document on load and
+  time: a drill has no length, only a session.{lab} The other {n_full} render{'s' if n_full == 1 else ''} a full document on load and
   {'is' if n_full == 1 else 'are'} measured like one.</p>
 {section_guide("tools.html")}
 </div>
@@ -2751,9 +3023,20 @@ for _f in PROTECTED:
     _pp = os.path.join(OUT, _f)
     _PROTECTED_BYTES[_f] = open(_pp, "rb").read() if os.path.exists(_pp) else None
 
+# Search Console's verification file. The bytes are the token and nothing
+# else, so this is not a page: a pass that injects navigation would destroy
+# the token, and a check that expects a document would refuse the build.
+# The site root is the repository root, which is where the fetch looks.
+VERIFICATION = frozenset({"googlec5e9495193e427b6.html"})
+_VERIFICATION_BYTES = {}
+for _f in VERIFICATION:
+    _vp = os.path.join(OUT, _f)
+    _VERIFICATION_BYTES[_f] = open(_vp, "rb").read() if os.path.exists(_vp) else None
+
 def offline_files():
     root = [f for f in os.listdir(OUT)
             if f.endswith(OFFLINE_EXT) and f not in OFFLINE_SKIP
+            and f not in VERIFICATION
             and os.path.isfile(os.path.join(OUT, f))]
     # the self-hosted typefaces the pieces load, so an offline copy renders them
     fdir = os.path.join(OUT, "fonts")
@@ -3519,6 +3802,15 @@ __FROM__
     p.classList.toggle('__on',(window.scrollY||document.documentElement.scrollTop)>TH); }
   function q(){ if(!t){ t=true; requestAnimationFrame(run); } }
   addEventListener('scroll',q,{passive:true}); run();
+  /* one way home: a reader who came here from the home page with a role
+     chosen goes back to that role, not to the shelf */
+  try{
+    var r=document.referrer?new URL(document.referrer):null, R=__LENSNAMES__;
+    if(r&&r.origin===location.origin&&/(^|\/)(index\.html)?$/.test(r.pathname)){
+      var l=r.searchParams.get('lens');
+      if(l&&R[l]){ p.href='index.html?lens='+l; p.textContent='\u2190 '+R[l]; }
+    }
+  }catch(e){}
 })();
 /* the trail, for the pages that carry only the pill (the tools) */
 (function(){
@@ -3731,7 +4023,10 @@ def add_return(path, up="index.html", upname="Home", bar=True, p=None):
     before = text
     text = strip_injected(text)
 
-    pill = RETURN_PILL.replace("__UP__", up).replace("__UPNAME__", upname)
+    names = json.dumps({r["id"]: r["label"] for r in LENSES}, ensure_ascii=True,
+                       separators=(",", ":")).replace("<", "\\u003c")
+    pill = (RETURN_PILL.replace("__UP__", up).replace("__UPNAME__", upname)
+            .replace("__LENSNAMES__", names))
     # the bar carries the built_from line where there is a bar; a tool, which
     # carries the pill alone, carries the line at the foot of its document
     pill = pill.replace("__FROM__", "" if bar else piece_from(p).replace('class="__rb-from"', 'id="__rb-from"').replace("<span", "<p").replace("</span>", "</p>"))
@@ -4066,7 +4361,7 @@ def fix_stale_host(path):
         text = open(path, encoding="utf-8", errors="ignore").read()
     except Exception:
         return False
-    fixed = _STALE_HOST.sub(lambda m: HOST if m.group(1) != HOST else m.group(1), text)
+    fixed = _STALE_HOST.sub(lambda m: HOST if m.group(1) in FORMER_HOSTS else m.group(1), text)
     if fixed != text:
         open(path, "w", encoding="utf-8").write(fixed)
         return True
@@ -4276,7 +4571,7 @@ def add_returns_everywhere():
     # below. A page the reader can land on and cannot leave for the Atlas is
     # the defect being fixed, and reader.html is exactly such a page.
     for f in sorted(os.listdir(OUT)):
-        if f.endswith(".html") and f not in SHELL_PAGES and f not in PROTECTED:
+        if f.endswith(".html") and f not in SHELL_PAGES and f not in PROTECTED and f not in VERIFICATION:
             if normalise_nav(os.path.join(OUT, f)):
                 navs += 1
             if own_tail(os.path.join(OUT, f)):
@@ -4302,7 +4597,7 @@ def add_returns_everywhere():
                 open(fp, "w", encoding="utf-8").write(_t2)
 
     for f in sorted(os.listdir(OUT)):
-        if not f.endswith(".html") or f in shell:
+        if not f.endswith(".html") or f in shell or f in VERIFICATION:
             continue
         path = os.path.join(OUT, f)
         if f == "canadian-dcf-cca.html":
@@ -4378,6 +4673,7 @@ ATLAS_BODY = r"""<section class="band atlas-band" id="atlas">
             <li class="akey-wide"><i class="ak ak-dsc"></i><span class="dossier-term">Document discs</span><span class="dossier-detail">A document's disc, a hairline: two thirds of its share of the sphere, settled clear of every other disc; the document under the pointer, or faced by the home sphere, has its disc drawn in the chord colour</span></li>
             <li class="akey-wide"><i class="ak ak-zon"></i><span class="dossier-term">Origin zones</span><span class="dossier-detail">The two parallels that bound the origins' zones: independent work north of the first, coursework between them, personal interest south of the second</span></li>
             <li class="akey-wide"><i class="ak ak-aut"></i><span class="dossier-term">Author datum</span><span class="dossier-detail">The author, one anchor at the north pole, above his own independent work: an origin of his own, its zone, disc and position by the rule every document follows; its card is the recorded standing, the recorded co-op term counted from this build's date, and the featured pieces' subtotal</span></li>
+            <li class="akey-wide"><i class="ak ak-lns"></i><span class="dossier-term">Lens</span><span class="dossier-detail">On the home sphere only: when the reader chooses a role above it, that role&#8217;s documents are lit and every other mark dims; Everything lights them all</span></li>
             <li class="akey-wide"><i class="ak ak-cor"></i><span class="dossier-term">Recorded origin light</span><span class="dossier-detail">The light behind the home sphere takes the hue of the faced document's recorded origin: indigo over slate for independent work, cobalt for coursework, bronze over slate for personal interest; parchment, ivory and bone on paper</span></li>
           </ul>
           <p class="akey-note">A mark's area is apportioned from its document's measured word count by
@@ -5343,8 +5639,11 @@ def check_site():
     for f in SHELL_PAGES:
         look("13", f)
     T["numerals"] = {"n": getattr(_typed_numerals, "checked", 0), "pages": len(SHELL_PAGES)}
-    html_files = sorted(f for f in files if f.endswith(".html"))
-    for sub in ("cards", "fonts", "content", "build"):
+    html_files = sorted(f for f in files if f.endswith(".html") and f not in VERIFICATION)
+    # morphogenesis/ holds one self-contained application, full screen and
+    # always animating, so it is not a piece: its project page,
+    # morphogenesis.html, is the piece, and links into it.
+    for sub in ("cards", "fonts", "content", "build", "morphogenesis"):
         if os.path.isdir(os.path.join(OUT, sub)):
             files |= {sub + "/" + f for f in os.listdir(os.path.join(OUT, sub))}
 
@@ -5357,7 +5656,7 @@ def check_site():
         return u.lstrip("/").split("#")[0].split("?")[0] or None
 
     for f in sorted(os.listdir(OUT)):
-        if not f.endswith(".html"):
+        if not f.endswith(".html") or f in VERIFICATION:
             continue
         text = open(os.path.join(OUT, f), encoding="utf-8", errors="ignore").read()
         look("1", f); look("2", f); look("3", f)
@@ -5378,7 +5677,7 @@ def check_site():
         # bare, not just inside a URL: the stale address that survived the
         # move was sitting in link text, where a URL pattern never saw it
         for host in set(re.findall(r"\b[A-Za-z0-9][A-Za-z0-9-]*\.github\.io\b", text)):
-            if host != HOST:
+            if host != HOST and host not in CITED_HOSTS:
                 problems.append(_p("2", f"{f}: mentions {host}, which is not this site"))
 
         # 3. every local href and src resolves. Script and style blocks are cut
@@ -5435,7 +5734,7 @@ def check_site():
     # deleting section headings from the page, which is how eight of them
     # disappeared from one piece without anything failing.
     for f in sorted(os.listdir(OUT)):
-        if not f.endswith(".html"):
+        if not f.endswith(".html") or f in VERIFICATION:
             continue
         text = open(os.path.join(OUT, f), encoding="utf-8", errors="ignore").read()
         i = text.find('class="docbody"')
@@ -5463,7 +5762,7 @@ def check_site():
                "/script", "style", "/style", "base", "noscript", "/noscript",
                "!doctype", "/head"}
     for f in sorted(os.listdir(OUT)):
-        if not f.endswith(".html"):
+        if not f.endswith(".html") or f in VERIFICATION:
             continue
         text = open(os.path.join(OUT, f), encoding="utf-8", errors="ignore").read()
         j = text.lower().find("</head>")
@@ -5523,6 +5822,27 @@ def check_site():
         look("9", x["url"])
         if x["url"] not in files:
             problems.append(_p("9", f"content/pieces.json: {x['slug']} points at {x['url']}, which does not exist"))
+    # a lens may light only listed pieces, and must light enough to fill its flagships
+    listed9 = {x["slug"] for x in P}
+    ids9 = [r["id"] for r in LENSES]
+    if len(set(ids9)) != len(ids9) or "all" in ids9 or "roles" in ids9:
+        problems.append(_p("9", "content/pieces.json: lens ids must be unique; 'all' is Everything's, and 'roles' names the lens data"))
+    for r in LENSES:
+        for sl in r.get("pieces", []):
+            if sl not in listed9:
+                problems.append(_p("9", f"content/pieces.json: the {r['id']} lens names {sl}, which is not a listed piece"))
+        if len(lens_pieces(r)) < LENS_FLAGSHIPS:
+            problems.append(_p("9", f"content/pieces.json: the {r['id']} lens names fewer pieces than its flagships"))
+        ev9 = r.get("evidence") or {}
+        if ev9:
+            sl9 = ev9.get("slug") or ""
+            if sl9 not in listed9:
+                problems.append(_p("9", f"content/pieces.json: the {r['id']} lens evidence names {sl9}, which is not a listed piece"))
+            elif ev9.get("anchor"):
+                url9 = next(x["url"] for x in P if x["slug"] == sl9)
+                have9 = set(re.findall(r'\bid="([^"]+)"', open(os.path.join(OUT, url9), encoding="utf-8", errors="ignore").read()))
+                if ev9["anchor"] not in have9:
+                    problems.append(_p("9", f"content/pieces.json: the {r['id']} lens points at #{ev9['anchor']}, which {url9} does not carry"))
 
     # 10. every character the pages show that Inter could render is in the
     # self-hosted subset. A glyph outside the subset silently falls to the
@@ -5539,7 +5859,7 @@ def check_site():
         _seen_chars = set()
         _ts = T.setdefault("subset", {"chars": 0, "pages": 0})
         for f in sorted(os.listdir(OUT)):
-            if not f.endswith(".html"):
+            if not f.endswith(".html") or f in VERIFICATION:
                 continue
             raw = open(os.path.join(OUT, f), encoding="utf-8",
                        errors="ignore").read()
@@ -7370,7 +7690,8 @@ def check_site():
     origins40 = {"independent": "Independent", "course": "Coursework", "personal": "Personal"}
     terms40 = {"ind": "Origin / independent", "per": "Origin / personal", "cou": "Origin / coursework",
                "too": "Tool marks", "shr": "Shared headings", "vis": "Reading record", "lnk": "Citation chords",
-               "dsc": "Document discs", "zon": "Origin zones", "aut": "Author datum", "cor": "Recorded origin light"}
+               "dsc": "Document discs", "zon": "Origin zones", "aut": "Author datum", "cor": "Recorded origin light",
+               "lns": "Lens"}
     common40 = re.search(r"/\* dossier-type:start \*/(.*?)/\* dossier-type:end \*/", css34, re.S)
     scoped40 = []
     if common40:
@@ -7472,7 +7793,7 @@ def check_site():
             _fail40(f40, "metadata verification stamps must occur exactly once inside each dossier")
         if f40 == "atlas.html":
             if len(keys40) != 1 or len(keys40[0]["children"]) != len(terms40):
-                _fail40(f40, "the dossier key must retain all eleven recorded mark definitions")
+                _fail40(f40, "the dossier key must retain every recorded mark definition")
             else:
                 seen40 = []
                 for item40 in keys40[0]["children"]:
@@ -8471,6 +8792,15 @@ def main():
             open(_pth, "wb").write(_was)
             problems.append(_p("33", f"{_f}: restored from the bytes the build started with"))
             problems = sorted(set(problems))
+    # the verification token is not a page either; put its bytes back if a
+    # pass wrote them, and do not fail the build for having done so
+    for _f, _was in _VERIFICATION_BYTES.items():
+        if _was is None:
+            continue
+        _pth = os.path.join(OUT, _f)
+        _now = open(_pth, "rb").read() if os.path.exists(_pth) else None
+        if _now != _was:
+            open(_pth, "wb").write(_was)
 
     write_offline(changed)
 

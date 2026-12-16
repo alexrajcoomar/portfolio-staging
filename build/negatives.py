@@ -110,6 +110,15 @@ def _set_piece(field, value, slug=None, index=None):
     return fn
 
 
+def _set_evidence(field, value):
+    """Move the first role that carries evidence, so the audit route opens
+    the working paper somewhere that does not exist."""
+    def fn(d):
+        r = next(x for x in d["lenses"]["roles"] if x.get("evidence"))
+        r["evidence"][field] = value
+    return fn
+
+
 # -------------------------------------------------------------- cases --
 def C(check, name, what, mutate):
     return {"id": "%s-%s" % (check, name), "check": check, "what": what, "mutate": mutate}
@@ -186,6 +195,10 @@ CASES = [
                       '"u": s["url"] + ("#" + s["id"] + "-gone" if s["id"] else ""),')),
     C("9", "listed-file-missing", "content/pieces.json lists a file that does not exist",
       lambda t: _json(t, "content/pieces.json", _set_piece("url", "not-there.html", index=-1))),
+    C("9", "lens-evidence-unlisted", "a role's evidence names a piece the site does not list",
+      lambda t: _json(t, "content/pieces.json", _set_evidence("slug", "not-a-listed-piece"))),
+    C("9", "lens-evidence-anchor", "a role's evidence points at an anchor its piece does not carry",
+      lambda t: _json(t, "content/pieces.json", _set_evidence("anchor", "no-such-passage"))),
     C("10", "glyph-outside-subset", "the build prints a character Inter could render that the self-hosted subset lacks",
       lambda t: _edit(t, BS, "<span>&copy; {TODAY.year} {esc(NAME)}</span>", "<span>&copy; {TODAY.year} {esc(NAME)} Ω</span>")),
     C("11", "chrome-colour-unknown", "the chrome the build writes into pieces states a colour the stylesheet does not know",
@@ -231,7 +244,7 @@ CASES = [
     C("26", "number-without-record", "the footer carries a counted number whose value no record holds",
       lambda t: _edit(t, BS, "<b>{md(TOTAL_FIGS, \"figures\")}</b> figures", "<b>{md(TOTAL_FIGS + 7, \"figures\")}</b> figures")),
     C("27", "channel-unnamed", "the home sphere declares a channel the Atlas key does not name",
-      lambda t: _edit(t, "site.js", 'var CHANNELS = ["ind", "cou", "per", "too", "shr", "vis", "lnk", "dsc", "zon", "aut", "cor"];', 'var CHANNELS = ["ind", "cou", "per", "too", "shr", "vis", "lnk", "dsc", "zon", "aut", "cor", "halo"];')),
+      lambda t: _edit(t, "site.js", 'var CHANNELS = ["ind", "cou", "per", "too", "shr", "vis", "lnk", "dsc", "zon", "aut", "cor", "lns"];', 'var CHANNELS = ["ind", "cou", "per", "too", "shr", "vis", "lnk", "dsc", "zon", "aut", "cor", "lns", "halo"];')),
     C("28", "placed-by-lattice", "documents are spread over the sphere by the old even lattice instead of settled by their sections",
       lambda t: _edit(t, "build/atlas.py", '    cents = {p["slug"]: centroid_of(rule[p["slug"]]) for p in order}\n',
                       '    cents = dict(zip([p["slug"] for p in order], _fib_sphere(len(order))))\n')),

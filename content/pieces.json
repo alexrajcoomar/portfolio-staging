@@ -4,7 +4,7 @@
   "name": "Leesharam Alexander Rajcoomar",
   "short": "Alex Rajcoomar",
   "email": "leesharamrajcoomar@gmail.com",
-  "url": "https://alexrajcoomar.github.io",
+  "url": "https://alexrajcoomar.net",
   "born": "2006-10-09",
   "headline": "I make arguments you can <em>audit</em>.",
   "eyebrow": "Portfolio · Waterloo AFM Analytics",
@@ -19,6 +19,107 @@
   "grad_year": "",
   "standing": "2B",
   "now": "Fall 2026: 2B AFM Analytics study term at Waterloo; preparing for January to April 2027 co-op recruitment."
+ },
+ "lenses": {
+  "note": "The lens on the home page: who is reading, and what to show them. Each role names the skills its pieces evidence and the pieces themselves; the first three are its flagships, and every piece named is lit on the sphere when the role is chosen. Every skill must be one a named piece shows.",
+  "roles": [
+   {
+    "id": "audit",
+    "label": "Audit",
+    "line": "The screen above is the audit case. Open the scores, then two pieces on what a test is allowed to say.",
+    "evidence": {
+     "slug": "flagged-in-hindsight",
+     "anchor": "what-the-screen-said-before-anyone-knew"
+    },
+    "skills": [
+     "Materiality and audit sampling under the CAS",
+     "Screening financial statements for misstatement",
+     "Holding a claim to its evidence"
+    ],
+    "pieces": [
+     "flagged-in-hindsight",
+     "five-shall-paragraphs",
+     "ifrs15-verification-memo",
+     "crucible-run-c",
+     "crucible-cockpit",
+     "epistemic-quality-directive",
+     "ifrs15-judgment-trainer",
+     "afm291-reconciliation",
+     "afm291-inventory-gap-map"
+    ]
+   },
+   {
+    "id": "tax",
+    "label": "Tax",
+    "line": "Canadian rules applied to real numbers: capital cost allowance inside a valuation, and the legal frame around a business.",
+    "skills": [
+     "Capital cost allowance in a valuation",
+     "Working from filings and primary sources",
+     "Canadian and US business law"
+    ],
+    "pieces": [
+     "canadian-dcf-cca",
+     "us-canada-legal-architecture",
+     "business-law-primer",
+     "law-arena"
+    ]
+   },
+   {
+    "id": "fpa",
+    "label": "FP&A",
+    "line": "Turning filings into a model and a decision: valuation, capital structure, and the cost of being wrong.",
+    "skills": [
+     "Valuation built from filings",
+     "Capital structure and financial distress",
+     "Capital-cycle and credit analysis"
+    ],
+    "pieces": [
+     "canadian-dcf-cca",
+     "the-trillion-dollar-vintage",
+     "crucible-run-b",
+     "afm274-capital-structure",
+     "afm274-financial-distress",
+     "global-spending-and-wealth"
+    ]
+   },
+   {
+    "id": "data",
+    "label": "Data",
+    "line": "Questions answered with data, with the method written down before the answer is known.",
+    "skills": [
+     "Pre-registered empirical design",
+     "Portfolio and econometric data",
+     "Interactive tools that run in the browser"
+    ],
+    "pieces": [
+     "price-of-divergence",
+     "crucible-run-0",
+     "morphogenesis",
+     "global-spending-and-wealth",
+     "brittle-network",
+     "daily-learning-cockpit",
+     "transformers-study-guide"
+    ]
+   },
+   {
+    "id": "consulting",
+    "label": "Consulting",
+    "line": "A hard question broken down, argued from evidence, and written so the person deciding can act on it.",
+    "skills": [
+     "Structuring an open question",
+     "Weighing competing claims",
+     "Writing for a decision"
+    ],
+    "pieces": [
+     "crucible-cockpit",
+     "the-trillion-dollar-vintage",
+     "whose-losses-count",
+     "predictive-history",
+     "price-of-divergence",
+     "zakaria-putin-audited"
+    ]
+   }
+  ]
  },
  "pieces": [
   {
@@ -187,6 +288,26 @@
    "blurb": "A research protocol (methodology only, no results) applying the same pre-registered discipline to ESG-rating divergence: what it costs a portfolio when the raters disagree about what the same company is. The measurement model, the errors-in-variables consequence for reported ESG alpha, the portfolio programs, the placebo the study lives or dies by, and the full robustness battery are declared in advance, with calibration tables and the statistical power computed before any test is run.",
    "demo": "",
    "built_from": "A pre-registered protocol, methodology only, built from the verified foundational literature in its section 1.5, cited from the primary sources."
+  },
+  {
+   "slug": "morphogenesis",
+   "t": "Morphogenesis",
+   "s": "A laboratory of emergent pattern, computed live",
+   "k": "Tool",
+   "surface": "independent",
+   "c": "",
+   "d": "September 2026",
+   "url": "morphogenesis.html",
+   "featured": false,
+   "pwa": false,
+   "tags": [
+    "Interactive",
+    "Visual",
+    "Simulation"
+   ],
+   "blurb": "Six living systems computed live on the graphics card, from reaction–diffusion and slime mould to Lenia and flocking. Paint into them, fork a dish into a control and an intervention, and save an exact specimen to open again later.",
+   "demo": "Pattern that nobody draws: every stripe, spiral and flock is computed from local rules as you watch.",
+   "built_from": "the published models it names, from Turing's reaction-diffusion paper onward, written as one self-contained file of WebGL2 shaders and JavaScript with AI assistance."
   },
   {
    "slug": "ifrs15-judgment-trainer",
@@ -504,6 +625,26 @@
    "pwa": false,
    "url": "afm291.html",
    "built_from": "my AFM 291 textbook, course slides and class plans, with AI assistance; anything unlabelled in the vault comes from the textbook, and anything added beyond it is labelled inline."
+  },
+  {
+   "slug": "afm291-revenue-atlas",
+   "t": "AFM 291 Revenue Atlas",
+   "s": "Revenue recognition as one connected system",
+   "k": "Reference",
+   "surface": "course",
+   "c": "AFM 291",
+   "d": "September 2026",
+   "tags": [
+    "IFRS 15",
+    "Revenue",
+    "Exam prep"
+   ],
+   "blurb": "Revenue recognition drawn as one machine: the five steps taught through the Fall 2026 lectures' own cases, the Weeks 4 and 5 standards they hand off to, and four cases followed into later chapters. Every topic opens with the one question to ask and ends with retrieval questions you answer before the reveal.",
+   "demo": "A quiz mode folds every worked solution and hides every table answer until it is tapped, and each retrieval question can be marked got, shaky or missed, which builds a review list kept in the browser.",
+   "featured": false,
+   "pwa": false,
+   "url": "afm291-revenue-atlas.html",
+   "built_from": "my Fall 2026 AFM 291 lecture decks for Weeks 1 to 3, the Spring 2026 course folder (lectures, PBL cases and sample solutions, the Kennedy workbooks, the Midterm 1 papers from 2024 to 2026), the pre-lecture video transcripts and my earlier study pack, with AI assistance; every figure was recomputed, and the practice problems use invented facts."
   },
   {
    "slug": "us-canada-legal-architecture",

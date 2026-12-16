@@ -7,11 +7,11 @@
   "baseline_note": "redesign/statement at 0f31bdb, the tree delivered as portfolio-redesign-statement.zip, not yet on live main."
  },
  "summary": {
-  "copy": 50,
+  "copy": 49,
   "styling": 8,
-  "untouched": 3,
-  "new": 6,
-  "pieces": 67
+  "untouched": 4,
+  "new": 8,
+  "pieces": 69
  },
  "pieces": {
   "flagged-in-hindsight": {
@@ -165,6 +165,14 @@
     "(new in this pass: no baseline text)"
    ]
   },
+  "morphogenesis": {
+   "url": "morphogenesis.html",
+   "title": "Morphogenesis",
+   "class": "new",
+   "text_diff": [
+    "(new in this pass: no baseline text)"
+   ]
+  },
   "ifrs15-judgment-trainer": {
    "url": "ifrs15-judgment-trainer.html",
    "title": "IFRS 15 Judgment Trainer",
@@ -208,7 +216,7 @@
   "five-shall-paragraphs": {
    "url": "five-shall-paragraphs.html",
    "title": "The Five Shall Paragraphs",
-   "class": "copy",
+   "class": "untouched",
    "changes": [
     "built_from",
     "fonts",
@@ -554,6 +562,14 @@
    "kept": [
     "Second-person and assistant-voice wording left in place: 3 phrases (your textbook, your source, per your instruction, I've flagged) in sentences that carry a gap statement, a verification caveat, a scope decision or a legend; striking them would take the claim or the caveat with them, and paraphrase was ruled out."
    ],
+   "text_diff": [
+    "(new in this pass: no baseline text)"
+   ]
+  },
+  "afm291-revenue-atlas": {
+   "url": "afm291-revenue-atlas.html",
+   "title": "AFM 291 Revenue Atlas",
+   "class": "new",
    "text_diff": [
     "(new in this pass: no baseline text)"
    ]

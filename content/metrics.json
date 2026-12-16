@@ -101,6 +101,12 @@
   "tables": 8,
   "details": 0
  },
+ "afm291-revenue-atlas": {
+  "words": 18870,
+  "figures": 17,
+  "tables": 57,
+  "details": 40
+ },
  "afm291-study-plan": {
   "words": 4000,
   "figures": 0,
@@ -319,6 +325,12 @@
  },
  "monroe-case-file": {
   "words": 332,
+  "figures": 0,
+  "tables": 0,
+  "details": 0
+ },
+ "morphogenesis": {
+  "words": 484,
   "figures": 0,
   "tables": 0,
   "details": 0
